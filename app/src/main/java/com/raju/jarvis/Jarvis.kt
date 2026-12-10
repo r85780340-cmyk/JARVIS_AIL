@@ -130,30 +130,32 @@ class Jarvis(private val ctx: Context) {
 
     fun askAI(q: String, key: String): String {
         return try {
+            val sysText = "You are JARVIS, a helpful voice assistant. Reply in the same language the user speaks (Hindi, Hinglish or English). Keep answers short and clear, plain text only."
+            val sys = JSONObject().put("parts", JSONArray().put(JSONObject().put("text", sysText)))
+            val part = JSONObject().put("text", q)
+            val content = JSONObject().put("role", "user").put("parts", JSONArray().put(part))
             val body = JSONObject()
-            body.put("model", "claude-haiku-5-5")
-            body.put("max_tokens", 500)
-            body.put("system", "You are JARVIS, a helpful voice assistant. Reply in the same language the user speaks (Hindi, Hinglish or English). Keep answers short and clear, plain text only.")
-            val msg = JSONObject().put("role", "user").put("content", q)
-            body.put("messages", JSONArray().put(msg))
-            val c = URL("https://api.anthropic.com/v1/messages").openConnection() as HttpURLConnection
+            body.put("system_instruction", sys)
+            body.put("contents", JSONArray().put(content))
+            val c = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent").openConnection() as HttpURLConnection
             c.requestMethod = "POST"
             c.connectTimeout = 15000
             c.readTimeout = 60000
             c.doOutput = true
             c.setRequestProperty("content-type", "application/json")
-            c.setRequestProperty("x-api-key", key.trim())
-            c.setRequestProperty("anthropic-version", "2023-06-01")
+            c.setRequestProperty("x-goog-api-key", key.trim())
             c.outputStream.use { it.write(body.toString().toByteArray()) }
             val code = c.responseCode
             val stream = if (code in 200..299) c.inputStream else c.errorStream
             val text = stream.bufferedReader().use { it.readText() }
-            if (code !in 200..299) return "AI error ($code)"
-            val arr = JSONObject(text).getJSONArray("content")
+            if (code !in 200..299) return "AI error ($code): " + text.take(150)
+            val parts = JSONObject(text).optJSONArray("candidates")
+                ?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")
             val sb = StringBuilder()
-            for (i in 0 until arr.length()) {
-                val o = arr.getJSONObject(i)
-                if (o.optString("type") == "text") sb.append(o.getString("text"))
+            if (parts != null) {
+                for (i in 0 until parts.length()) {
+                    sb.append(parts.getJSONObject(i).optString("text"))
+                }
             }
             sb.toString().ifBlank { "कोई जवाब नहीं मिला" }
         } catch (e: Exception) {
